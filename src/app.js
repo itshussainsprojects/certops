@@ -92,17 +92,23 @@ function startTimer() {
   stopTimer();
   state.quiz.timerInterval = setInterval(() => {
     const quiz = state.quiz;
+    const untimed = quiz.mode === 'practice' || quiz.mode === 'daily';
     quiz.elapsedSeconds++;
-    if (quiz.mode !== 'practice' && quiz.mode !== 'daily') {
+    if (!untimed) {
+      const previous = quiz.timeRemainingSeconds;
       quiz.timeRemainingSeconds--;
       if (quiz.timeRemainingSeconds <= 0) {
         finishQuiz(true);
         return;
       }
+      // Crossing a threshold skips a warning equal to the starting time and
+      // avoids announcing every tick. If a tick ever skips multiple thresholds,
+      // the shortest remaining-time warning is the most useful.
+      const warning = [60, 300, 600].find(limit => previous > limit && quiz.timeRemainingSeconds <= limit);
+      if (warning) announce(warning === 60 ? '1 minute left' : `${warning / 60} minutes left`);
     }
-    const box = document.querySelector('.timer-box span');
+    const box = document.querySelector('.timer-box .timer-value');
     if (box) {
-      const untimed = quiz.mode === 'practice' || quiz.mode === 'daily';
       const t = untimed ? quiz.elapsedSeconds : quiz.timeRemainingSeconds;
       box.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
       if (!untimed && quiz.timeRemainingSeconds <= 60) box.parentElement.classList.add('urgent');
