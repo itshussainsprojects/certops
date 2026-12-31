@@ -56,6 +56,10 @@ export function installDomShim() {
       if (appEl.contains(document.activeElement)) document.activeElement = document.body;
       markup = html;
       elements = null;
+      // A render replaces the old timer element, including its urgent state.
+      const timerClasses = html.match(/class="(timer-box[^"]*)"/)?.[1] || '';
+      timerBox.parentElement.classes = new Set(timerClasses.split(/\s+/).filter(Boolean));
+      timerBox.textContent = html.match(/<span class="timer-value">([^<]*)<\/span>/)?.[1] || '';
     },
     addEventListener(type, fn) { (listeners.app[type] ||= []).push(fn); },
     contains: el => Boolean(elements && elements.includes(el)),
@@ -81,7 +85,12 @@ export function installDomShim() {
     parentElement: { classes: new Set(), classList: { add(c) { timerBox.parentElement.classes.add(c); } } }
   };
 
-  const announcer = { textContent: '' };
+  const announcements = [];
+  let latestAnnouncement = '';
+  const announcer = {
+    get textContent() { return latestAnnouncement; },
+    set textContent(message) { latestAnnouncement = message; announcements.push(message); }
+  };
   const body = { matches: () => false };
   globalThis.document = {
     body,
@@ -89,7 +98,7 @@ export function installDomShim() {
     documentElement: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } },
     getElementById: id => ({ app: appEl, announcer })[id] || null,
     querySelector: selector =>
-      (String(selector).includes('.timer-box') && appEl.innerHTML.includes('timer-box') ? timerBox : null),
+      (selector === '.timer-box .timer-value' && appEl.innerHTML.includes('class="timer-value"') ? timerBox : null),
     addEventListener(type, fn) { (listeners.document[type] ||= []).push(fn); }
   };
 
@@ -165,6 +174,7 @@ export function installDomShim() {
     },
     focused: () => document.activeElement,
     announced: () => announcer.textContent,
+    announcements: () => announcements.slice(),
     cleanup() { intervals.clear(); }
   };
 }
