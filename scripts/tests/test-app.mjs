@@ -653,6 +653,69 @@ await check('history can be cleared', async () => {
   assert.ok(!dom.html().includes('Your progress'));
 });
 
+await check('timed sessions announce each time warning once without reading every tick', async () => {
+  dom.click('open-cert', { certId: 'aws-saa' });
+  await tick();
+  dom.click('set-quiz-difficulty', { difficulty: 'mixed' });
+  dom.click('start-quiz', { mode: 'exam' });
+  await tick();
+  assert.ok(state.quiz.timeRemainingSeconds > 600, 'use a session longer than ten minutes');
+  const start = dom.announcements().length;
+  for (const [seconds, message] of [[600, '10 minutes left'], [300, '5 minutes left'], [60, '1 minute left']]) {
+    dom.advanceSeconds(state.quiz.timeRemainingSeconds - seconds - 1);
+    assert.notStrictEqual(dom.announced(), message, 'do not warn early');
+    dom.advanceSeconds(1);
+    assert.strictEqual(dom.announced(), message);
+    const count = dom.announcements().length;
+    dom.advanceSeconds(1);
+    assert.strictEqual(dom.announcements().length, count, 'do not re-announce every tick');
+  }
+  assert.deepStrictEqual(dom.announcements().slice(start), ['10 minutes left', '5 minutes left', '1 minute left']);
+  dom.click('go-home');
+});
+
+await check('the timer has a name and short sessions skip the initial equal threshold', async () => {
+  dom.click('open-cert', { certId: 'aws-saa' });
+  await tick();
+  dom.click('set-quiz-difficulty', { difficulty: 'mixed' });
+  dom.click('start-quiz', { mode: 'quick' });
+  await tick();
+  assert.strictEqual(state.quiz.timeRemainingSeconds, 600);
+  assert.match(dom.html(), /role="timer" aria-labelledby="quiz-timer-label"/);
+  assert.match(dom.html(), /id="quiz-timer-label" class="visually-hidden">Time left<\/span>/);
+  assert.match(dom.html(), /class="timer-value">10:00<\/span>/);
+  const start = dom.announcements().length;
+  dom.advanceSeconds(1);
+  assert.deepStrictEqual(dom.announcements().slice(start), [], 'a ten-minute quiz needs no ten-minute alert');
+  dom.advanceSeconds(299);
+  assert.strictEqual(dom.announced(), '5 minutes left');
+  dom.advanceSeconds(240);
+  assert.deepStrictEqual(dom.announcements().slice(start), ['5 minutes left', '1 minute left']);
+  dom.click('go-home');
+});
+
+await check('practice and daily clocks count up without time-left announcements', async () => {
+  for (const mode of ['practice', 'daily']) {
+    if (mode === 'practice') {
+      dom.click('open-cert', { certId: 'aws-saa' });
+      await tick();
+      dom.click('set-quiz-difficulty', { difficulty: 'mixed' });
+      dom.click('start-quiz', { mode });
+    } else {
+      dom.click('start-daily');
+    }
+    await tick();
+    assert.strictEqual(state.quiz.mode, mode);
+    assert.match(dom.html(), /role="timer" aria-labelledby="quiz-timer-label"/);
+    assert.match(dom.html(), /id="quiz-timer-label" class="visually-hidden">Time used<\/span>/);
+    const start = dom.announcements().length;
+    dom.advanceSeconds(601);
+    assert.strictEqual(state.quiz.elapsedSeconds, 601);
+    assert.deepStrictEqual(dom.announcements().slice(start), []);
+    dom.click('go-home');
+  }
+});
+
 await check('the exam clock ticks down, turns urgent in the last minute, and auto-submits at zero', async () => {
   dom.click('open-cert', { certId: 'aws-saa' });
   await tick();
